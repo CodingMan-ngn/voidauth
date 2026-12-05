@@ -3,14 +3,13 @@ import Discord from "next-auth/providers/discord";
 
 export const authConfig = {
   trustHost: true,
+  secret: process.env.NEXTAUTH_SECRET,
   providers: [
     Discord({
-      clientId: process.env.DISCORD_CLIENT_ID ?? process.env.AUTH_DISCORD_ID ?? "",
-      clientSecret:
-        process.env.DISCORD_CLIENT_SECRET ?? process.env.AUTH_DISCORD_SECRET ?? "",
+      clientId: process.env.DISCORD_CLIENT_ID,
+      clientSecret: process.env.DISCORD_CLIENT_SECRET,
     }),
   ],
-  secret: process.env.NEXTAUTH_SECRET ?? process.env.AUTH_SECRET,
   session: {
     strategy: "jwt",
   },

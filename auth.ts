@@ -15,6 +15,7 @@ declare module "next-auth" {
 
 export const authOptions: NextAuthConfig = {
   ...authConfig,
+  secret: process.env.NEXTAUTH_SECRET,
   callbacks: {
     ...authConfig.callbacks,
     async jwt({ token, user, account }) {
