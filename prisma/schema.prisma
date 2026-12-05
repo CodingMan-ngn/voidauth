@@ -1,0 +1,130 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Account {
+  id        String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  email     String    @unique
+  discordId String?   @unique @map("discord_id")
+  apiKey    String    @unique @map("api_key")
+  plan      String    @default("b") @db.Char(1)
+  expiresAt DateTime? @map("expires_at") @db.Timestamptz
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  projects Project[]
+
+  @@map("accounts")
+}
+
+model Project {
+  id               String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  ownerId          String?  @map("owner_id") @db.Uuid
+  name             String
+  logsWebhook      String?  @map("logs_webhook")
+  alertWebhook     String?  @map("alert_webhook")
+  allowHwidReset   Boolean  @default(true) @map("allow_hwid_reset")
+  hwidCooldownDays Int      @default(7) @map("hwid_cooldown_days")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  owner   Account? @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  scripts Script[]
+  keys    Key[]
+
+  @@map("projects")
+}
+
+model Script {
+  id             String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId      String?  @map("project_id") @db.Uuid
+  name           String
+  obfuscatedPath String?  @map("obfuscated_path")
+  modeFfa        Boolean  @default(false) @map("mode_ffa")
+  modeSilent     Boolean  @default(false) @map("mode_silent")
+  modeHeartbeat  Boolean  @default(true) @map("mode_heartbeat")
+  modeLightning  Boolean  @default(false) @map("mode_lightning")
+  modeV4         Boolean  @default(false) @map("mode_v4")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  project    Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  keys       Key[]
+  executions Execution[]
+  adSessions AdSession[]
+  adConfig   AdConfig?
+
+  @@map("scripts")
+}
+
+model Key {
+  id               String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  projectId        String?   @map("project_id") @db.Uuid
+  scriptId         String?   @map("script_id") @db.Uuid
+  keyString        String    @unique @map("key_string")
+  discordId        String?   @map("discord_id")
+  discordUsername  String?   @map("discord_username")
+  hwid             String?
+  hwidLastReset    DateTime? @map("hwid_last_reset") @db.Timestamptz
+  expiresAt        DateTime? @map("expires_at") @db.Timestamptz
+  blacklisted      Boolean   @default(false)
+  blacklistReason  String?   @map("blacklist_reason")
+  blacklistExpires DateTime? @map("blacklist_expires") @db.Timestamptz
+  note             String?
+  isPremium        Boolean   @default(false) @map("is_premium")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  project    Project?    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  script     Script?     @relation(fields: [scriptId], references: [id])
+  executions Execution[]
+
+  @@map("keys")
+}
+
+model Execution {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  keyId      String?  @map("key_id") @db.Uuid
+  scriptId   String?  @map("script_id") @db.Uuid
+  hwid       String?
+  ip         String?
+  userAgent  String?  @map("user_agent")
+  executedAt DateTime @default(now()) @map("executed_at") @db.Timestamptz
+
+  key    Key?    @relation(fields: [keyId], references: [id])
+  script Script? @relation(fields: [scriptId], references: [id])
+
+  @@map("executions")
+}
+
+model AdSession {
+  id                 String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  scriptId           String?   @map("script_id") @db.Uuid
+  discordId          String    @map("discord_id")
+  checkpointsTotal   Int       @map("checkpoints_total")
+  checkpointsDone    Int       @default(0) @map("checkpoints_done")
+  completed          Boolean   @default(false)
+  blacklisted        Boolean   @default(false)
+  ip                 String?
+  browserFingerprint String?   @map("browser_fingerprint")
+  startedAt          DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz
+  expiresAt          DateTime? @map("expires_at") @db.Timestamptz
+
+  script Script? @relation(fields: [scriptId], references: [id])
+
+  @@map("ad_sessions")
+}
+
+model AdConfig {
+  scriptId        String @id @map("script_id") @db.Uuid
+  checkpoints     Json
+  hwidResetHours  Int    @default(24) @map("hwid_reset_hours")
+  keyDurationDays Int?   @map("key_duration_days")
+
+  script Script @relation(fields: [scriptId], references: [id], onDelete: Cascade)
+
+  @@map("ad_configs")
+}
