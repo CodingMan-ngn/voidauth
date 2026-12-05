@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { auth } from "@/auth";
+import { authOptions, getServerSession } from "@/auth";
+import { resolveAccountFromSession } from "@/lib/dashboard-auth";
 import { supabaseAdmin } from "@/src/lib/supabase";
 
 const CreateProjectSchema = z.object({
@@ -12,11 +13,19 @@ const CreateProjectSchema = z.object({
 });
 
 export async function GET() {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
     );
   }
 
@@ -25,7 +34,7 @@ export async function GET() {
     .select(
       "id, name, logs_webhook, alert_webhook, allow_hwid_reset, hwid_cooldown_days, created_at, scripts(id), keys(id)"
     )
-    .eq("owner_id", session.user.id)
+    .eq("owner_id", account.id)
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -51,11 +60,19 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
     );
   }
 
@@ -71,7 +88,7 @@ export async function POST(req: NextRequest) {
   const { data: project, error } = await supabaseAdmin
     .from("projects")
     .insert({
-      owner_id: session.user.id,
+      owner_id: account.id,
       name: parsed.data.name.trim(),
       logs_webhook: parsed.data.logs_webhook || null,
       alert_webhook: parsed.data.alert_webhook || null,

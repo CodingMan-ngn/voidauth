@@ -1,24 +1,33 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
-import { auth } from "@/auth";
+import { authOptions, getServerSession } from "@/auth";
+import { resolveAccountFromSession } from "@/lib/dashboard-auth";
 import { supabaseAdmin } from "@/src/lib/supabase";
 
-async function verifyOwner(userId: string, projectId: string): Promise<boolean> {
+async function verifyOwner(accountId: string, projectId: string): Promise<boolean> {
   const { data } = await supabaseAdmin
     .from("projects")
     .select("id")
     .eq("id", projectId)
-    .eq("owner_id", userId)
+    .eq("owner_id", accountId)
     .maybeSingle();
   return !!data;
 }
 
 export async function GET(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
     );
   }
 
@@ -30,7 +39,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  if (!(await verifyOwner(session.user.id, projectId))) {
+  if (!(await verifyOwner(account.id, projectId))) {
     return NextResponse.json(
       { success: false, message: "Project not found" },
       { status: 404 }
@@ -56,11 +65,19 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
     );
   }
 
@@ -79,7 +96,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  if (!(await verifyOwner(session.user.id, projectId))) {
+  if (!(await verifyOwner(account.id, projectId))) {
     return NextResponse.json(
       { success: false, message: "Project not found" },
       { status: 404 }
@@ -120,11 +137,19 @@ export async function POST(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
+    );
+  }
+
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
     );
   }
 
@@ -144,7 +169,7 @@ export async function PATCH(req: NextRequest) {
     );
   }
 
-  if (!(await verifyOwner(session.user.id, projectId))) {
+  if (!(await verifyOwner(account.id, projectId))) {
     return NextResponse.json(
       { success: false, message: "Project not found" },
       { status: 404 }
@@ -187,17 +212,27 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = await auth();
-  if (!session?.user?.id) {
+  const session = await getServerSession(authOptions);
+  if (!session?.user) {
     return NextResponse.json(
       { success: false, message: "Unauthorized" },
       { status: 401 }
     );
   }
 
+  const account = await resolveAccountFromSession(session);
+  if (!account) {
+    return NextResponse.json(
+      { success: false, message: "Account lookup failed" },
+      { status: 500 }
+    );
+  }
+
   const body = await req.json().catch(() => null);
-  const projectId = body?.project_id ?? req.nextUrl.searchParams.get("project_id");
-  const keyString = body?.key_string ?? req.nextUrl.searchParams.get("key_string");
+  const projectId =
+    body?.project_id ?? req.nextUrl.searchParams.get("project_id");
+  const keyString =
+    body?.key_string ?? req.nextUrl.searchParams.get("key_string");
 
   if (!projectId || !keyString) {
     return NextResponse.json(
@@ -206,7 +241,7 @@ export async function DELETE(req: NextRequest) {
     );
   }
 
-  if (!(await verifyOwner(session.user.id, projectId))) {
+  if (!(await verifyOwner(account.id, projectId))) {
     return NextResponse.json(
       { success: false, message: "Project not found" },
       { status: 404 }

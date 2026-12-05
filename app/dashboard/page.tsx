@@ -2,6 +2,7 @@
 
 import { useEffect, useState, FormEvent } from "react";
 import Link from "next/link";
+import { signIn, useSession } from "next-auth/react";
 import {
   Plus,
   FolderGit2,
@@ -10,6 +11,7 @@ import {
   X,
   ShieldCheck,
   Loader2,
+  LogIn,
 } from "lucide-react";
 
 interface ProjectItem {
@@ -25,6 +27,7 @@ interface ProjectItem {
 }
 
 export default function DashboardPage() {
+  const { status } = useSession();
   const [projects, setProjects] = useState<ProjectItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -41,7 +44,10 @@ export default function DashboardPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/dashboard/projects", { cache: "no-store" });
+      const res = await fetch("/api/dashboard/projects", {
+        credentials: "include",
+        cache: "no-store",
+      });
       const json = await res.json();
       if (!res.ok || !json.success) {
         setError(json.message ?? "Failed to load projects");
@@ -56,8 +62,12 @@ export default function DashboardPage() {
   }
 
   useEffect(() => {
-    void fetchProjects();
-  }, []);
+    if (status === "authenticated") {
+      void fetchProjects();
+    } else if (status === "unauthenticated") {
+      setLoading(false);
+    }
+  }, [status]);
 
   async function handleCreateProject(e: FormEvent) {
     e.preventDefault();
@@ -68,6 +78,7 @@ export default function DashboardPage() {
     try {
       const res = await fetch("/api/dashboard/projects", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           name: name.trim(),
@@ -94,6 +105,33 @@ export default function DashboardPage() {
     } finally {
       setSubmitting(false);
     }
+  }
+
+  if (status === "loading") {
+    return (
+      <div className="flex items-center justify-center py-20 text-zinc-500 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin" />
+        <span>Checking session...</span>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return (
+      <div className="bg-void-card border border-void-border rounded-xl p-12 flex flex-col items-center justify-center text-center">
+        <LogIn className="w-10 h-10 text-indigo-400 mb-4" />
+        <h2 className="text-white font-medium mb-2">Authentication required</h2>
+        <p className="text-sm text-zinc-500 mb-6">
+          Sign in with Discord to access your projects and keys.
+        </p>
+        <button
+          onClick={() => void signIn("discord")}
+          className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+        >
+          Sign in with Discord
+        </button>
+      </div>
+    );
   }
 
   return (

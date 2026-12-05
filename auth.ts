@@ -1,10 +1,19 @@
-import NextAuth from "next-auth";
+import NextAuth, { type DefaultSession, type NextAuthConfig } from "next-auth";
 import crypto from "crypto";
 import { authConfig } from "./auth.config";
-import { db } from "@/lib/db";
 import { sha256 } from "@/lib/crypto";
+import { supabaseAdmin } from "@/src/lib/supabase";
 
-export const { handlers, auth, signIn, signOut } = NextAuth({
+declare module "next-auth" {
+  interface Session {
+    user: {
+      id: string;
+      discordId?: string;
+    } & DefaultSession["user"];
+  }
+}
+
+export const authOptions: NextAuthConfig = {
   ...authConfig,
   callbacks: {
     ...authConfig.callbacks,
@@ -12,36 +21,44 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       if (account && account.provider === "discord") {
         const discordId = account.providerAccountId;
         const email = user?.email ?? `${discordId}@discord.local`;
+        token.discordId = discordId;
+        token.email = email;
 
         try {
-          let dbAccount = await db.account.findFirst({
-            where: {
-              OR: [{ discordId }, { email }],
-            },
-          });
+          const { data: existing } = await supabaseAdmin
+            .from("accounts")
+            .select("id, discord_id")
+            .or(`discord_id.eq.${discordId},email.eq.${email}`)
+            .maybeSingle();
 
-          if (!dbAccount) {
+          if (existing) {
+            if (!existing.discord_id) {
+              await supabaseAdmin
+                .from("accounts")
+                .update({ discord_id: discordId })
+                .eq("id", existing.id);
+            }
+            token.accountId = existing.id;
+          } else {
             const rawApiKey = "vak_" + crypto.randomBytes(24).toString("hex");
-            dbAccount = await db.account.create({
-              data: {
+            const { data: created } = await supabaseAdmin
+              .from("accounts")
+              .insert({
                 email,
-                discordId,
-                apiKey: sha256(rawApiKey),
+                discord_id: discordId,
+                api_key: sha256(rawApiKey),
                 plan: "b",
-                expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
-              },
-            });
-          } else if (!dbAccount.discordId) {
-            dbAccount = await db.account.update({
-              where: { id: dbAccount.id },
-              data: { discordId },
-            });
-          }
+                expires_at: new Date(Date.now() + 30 * 86400_000).toISOString(),
+              })
+              .select("id")
+              .single();
 
-          token.accountId = dbAccount.id;
-          token.discordId = discordId;
+            if (created) {
+              token.accountId = created.id;
+            }
+          }
         } catch {
-          token.discordId = discordId;
+          // Resolved lazily in dashboard API routes if DB is temporarily unreachable at sign-in
         }
       }
 
@@ -54,8 +71,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         } else if (typeof token.sub === "string") {
           session.user.id = token.sub;
         }
+        if (typeof token.discordId === "string") {
+          session.user.discordId = token.discordId;
+        }
       }
       return session;
     },
   },
-});
+};
+
+export const { handlers, auth, signIn, signOut } = NextAuth(authOptions);
+
+export async function getServerSession(_options?: NextAuthConfig) {
+  return auth();
+}

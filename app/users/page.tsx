@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, FormEvent } from "react";
+import { signIn, useSession } from "next-auth/react";
 import {
   Key,
   RefreshCw,
@@ -11,6 +12,7 @@ import {
   Search,
   Loader2,
   CheckCircle2,
+  LogIn,
 } from "lucide-react";
 
 interface ProjectOption {
@@ -32,6 +34,7 @@ interface KeyRow {
 }
 
 export default function UsersPage() {
+  const { status } = useSession();
   const [projects, setProjects] = useState<ProjectOption[]>([]);
   const [selectedProjectId, setSelectedProjectId] = useState<string>("");
   const [keys, setKeys] = useState<KeyRow[]>([]);
@@ -44,10 +47,19 @@ export default function UsersPage() {
   const [generating, setGenerating] = useState(false);
 
   useEffect(() => {
+    if (status === "unauthenticated") {
+      setLoading(false);
+      return;
+    }
+    if (status !== "authenticated") return;
+
     async function loadProjects() {
       setLoading(true);
       try {
-        const res = await fetch("/api/dashboard/projects", { cache: "no-store" });
+        const res = await fetch("/api/dashboard/projects", {
+          credentials: "include",
+          cache: "no-store",
+        });
         const json = await res.json();
         if (res.ok && json.success) {
           const list: ProjectOption[] = json.data ?? [];
@@ -73,7 +85,7 @@ export default function UsersPage() {
       }
     }
     void loadProjects();
-  }, []);
+  }, [status]);
 
   async function loadKeys(projectId: string) {
     if (!projectId) return;
@@ -82,7 +94,7 @@ export default function UsersPage() {
     try {
       const res = await fetch(
         `/api/dashboard/keys?project_id=${encodeURIComponent(projectId)}`,
-        { cache: "no-store" }
+        { credentials: "include", cache: "no-store" }
       );
       const json = await res.json();
       if (!res.ok || !json.success) {
@@ -98,10 +110,10 @@ export default function UsersPage() {
   }
 
   useEffect(() => {
-    if (selectedProjectId) {
+    if (status === "authenticated" && selectedProjectId) {
       void loadKeys(selectedProjectId);
     }
-  }, [selectedProjectId]);
+  }, [status, selectedProjectId]);
 
   const filteredKeys = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -124,6 +136,7 @@ export default function UsersPage() {
       const parsedDays = massDays.trim() ? Number(massDays) : null;
       const res = await fetch("/api/dashboard/keys", {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           project_id: selectedProjectId,
@@ -151,6 +164,7 @@ export default function UsersPage() {
     if (!selectedProjectId) return;
     const res = await fetch("/api/dashboard/keys", {
       method: "PATCH",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         project_id: selectedProjectId,
@@ -174,6 +188,7 @@ export default function UsersPage() {
     if (!selectedProjectId) return;
     const res = await fetch("/api/dashboard/keys", {
       method: "DELETE",
+      credentials: "include",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         project_id: selectedProjectId,
@@ -194,6 +209,33 @@ export default function UsersPage() {
     a.download = `keys-${selectedProjectId || "export"}.txt`;
     a.click();
     URL.revokeObjectURL(url);
+  }
+
+  if (status === "loading") {
+    return (
+      <div className="flex items-center justify-center py-20 text-zinc-500 gap-2">
+        <Loader2 className="w-5 h-5 animate-spin" />
+        <span>Checking session...</span>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return (
+      <div className="bg-void-card border border-void-border rounded-xl p-12 flex flex-col items-center justify-center text-center">
+        <LogIn className="w-10 h-10 text-indigo-400 mb-4" />
+        <h2 className="text-white font-medium mb-2">Authentication required</h2>
+        <p className="text-sm text-zinc-500 mb-6">
+          Sign in with Discord to manage whitelist keys.
+        </p>
+        <button
+          onClick={() => void signIn("discord")}
+          className="inline-flex items-center gap-2 bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-lg text-sm font-medium transition-colors"
+        >
+          Sign in with Discord
+        </button>
+      </div>
+    );
   }
 
   return (
